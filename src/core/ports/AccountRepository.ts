@@ -1,14 +1,16 @@
 export interface Account {
   id: string;
-  ownerId: string;
-  balanceCents: number;
+  balance: number;
   currency: string;
-  createdAt: Date;
+  ownerId: string;
 }
 
+/**
+ * AccountRepository — inbound port (driven side).
+ * Implementations: InMemoryAccountRepository (tests), PostgresAccountRepository (prod).
+ */
 export interface AccountRepository {
   findById(id: string): Promise<Account | null>;
-  findByOwner(ownerId: string): Promise<Account[]>;
   save(account: Account): Promise<void>;
-  update(id: string, patch: Partial<Account>): Promise<void>;
+  findByOwnerId(ownerId: string): Promise<Account[]>;
 }
