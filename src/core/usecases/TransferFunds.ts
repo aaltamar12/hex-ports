@@ -1,36 +1,49 @@
-import type { AccountRepository } from "../ports/AccountRepository";
-import type { NotificationPort } from "../ports/NotificationPort";
+import { AccountRepository } from "../ports/AccountRepository";
 
-interface TransferInput { fromId: string; toId: string; amountCents: number }
+export class InsufficientFundsError extends Error {
+  constructor(accountId: string, available: number, requested: number) {
+    super(
+      `Insufficient funds in account ${accountId}: ` +
+      `available ${available}, requested ${requested}`
+    );
+    this.name = "InsufficientFundsError";
+  }
+}
+
+export class AccountNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Account not found: ${id}`);
+    this.name = "AccountNotFoundError";
+  }
+}
+
+interface TransferInput {
+  fromId: string;
+  toId: string;
+  amount: number;
+}
 
 export class TransferFunds {
-  constructor(
-    private readonly accounts: AccountRepository,
-    private readonly notifications: NotificationPort
-  ) {}
+  constructor(private readonly accounts: AccountRepository) {}
 
-  async execute({ fromId, toId, amountCents }: TransferInput): Promise<void> {
-    if (amountCents <= 0) throw new Error("Amount must be positive");
+  async execute({ fromId, toId, amount }: TransferInput): Promise<void> {
+    if (amount <= 0) throw new Error("Transfer amount must be positive");
 
-    const [from, to] = await Promise.all([
+    const [source, dest] = await Promise.all([
       this.accounts.findById(fromId),
       this.accounts.findById(toId),
     ]);
 
-    if (!from) throw new Error(`Account not found: ${fromId}`);
-    if (!to) throw new Error(`Account not found: ${toId}`);
-    if (from.currency !== to.currency) throw new Error("Currency mismatch");
-    if (from.balanceCents < amountCents) throw new Error("Insufficient funds");
+    if (!source) throw new AccountNotFoundError(fromId);
+    if (!dest)   throw new AccountNotFoundError(toId);
+
+    if (source.balance < amount) {
+      throw new InsufficientFundsError(fromId, source.balance, amount);
+    }
 
     await Promise.all([
-      this.accounts.update(fromId, { balanceCents: from.balanceCents - amountCents }),
-      this.accounts.update(toId, { balanceCents: to.balanceCents + amountCents }),
+      this.accounts.save({ ...source, balance: source.balance - amount }),
+      this.accounts.save({ ...dest,   balance: dest.balance   + amount }),
     ]);
-
-    await this.notifications.notifyTransfer(fromId, toId, amountCents);
-
-    if (from.balanceCents - amountCents < 1000) {
-      await this.notifications.notifyLowBalance(fromId, from.balanceCents - amountCents);
-    }
   }
 }
